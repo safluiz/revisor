@@ -56,6 +56,9 @@ function LerSegredos() {
             }
         }
         $s.claude = Join-Path $env:USERPROFILE '.local\bin\claude.exe'
+        # Chave de longa duração (claude setup-token), se existir: não expira como o login comum
+        $arqTk = Join-Path $PastaChaves 'claude-token.txt'
+        if (Test-Path $arqTk) { $s.claudeToken = ((Get-Content $arqTk -Encoding UTF8 | Where-Object { $_ -match 'sk-ant-' } | Select-Object -First 1) -replace '\s', '') }
     }
     return $s
 }
@@ -678,6 +681,7 @@ function Revisar($entradas) {
     if ($EhCore) { foreach ($a in $argsCl) { $psi.ArgumentList.Add([string]$a) } }
     else { $psi.Arguments = (($argsCl | ForEach-Object { if ($_ -eq '') { '""' } else { ArgWin $_ } }) -join ' ') }
     $psi.WorkingDirectory = $PastaTmp
+    if ($seg.claudeToken) { $psi.EnvironmentVariables['CLAUDE_CODE_OAUTH_TOKEN'] = $seg.claudeToken }
     $psi.UseShellExecute = $false
     $psi.RedirectStandardInput = $true
     $psi.RedirectStandardOutput = $true
@@ -701,6 +705,13 @@ function Revisar($entradas) {
     $obj = $txt.Substring($i, $f - $i + 1) | ConvertFrom-Json
     Log ('Revisão feita: {0} matéria(s), custo estimado US$ {1}' -f @($entradas).Count, $res.total_cost_usd)
     return (ParaHash $obj)
+}
+
+# Matérias que não puderam ser revisadas (ex.: login do Claude expirado) voltam para a fila a cada 30 minutos
+foreach ($e in @($estado.materias) + @($estado.anteriores)) {
+    if ($e.status -ne 'erro') { continue }
+    $quando = if ($e.Contains('erroEm') -and $e.erroEm) { DataIso $e.erroEm } else { $agora.AddHours(-1) }
+    if ($quando -le $agora.AddMinutes(-30)) { $e.status = 'aguardando'; $e.tentativas = 0; $mudou = $true }
 }
 
 $prontas = @($estado.materias | Where-Object { $_.status -eq 'aguardando' -and (DataIso $_.vistoEm) -le $agora.AddMinutes(-$EsperaMin + 0.2) })
@@ -739,7 +750,9 @@ if ($prontas.Count -gt 0) {
             }
         } catch {
             Log ('Falha na revisão: ' + $_.Exception.Message)
-            foreach ($e in $validas) { $e.tentativas++; if ($e.tentativas -ge 6) { $e.status = 'erro'; $mudou = $true } }
+            # conta para o alarme de falhas seguidas (Telegram)
+            $script:falhou = $true; $script:msgFalha = 'falha na revisão pelo Claude: ' + $_.Exception.Message
+            foreach ($e in $validas) { $e.tentativas++; if ($e.tentativas -ge 6) { $e.status = 'erro'; $e['erroEm'] = (Get-Date).ToString('o'); $mudou = $true } }
         }
     }
 }
@@ -989,14 +1002,25 @@ if ($comErro.Count -gt 0 -and -not $SemNotificacao) {
         try {
             $c = LerControle
             if ($c.execucao -and $c.execucao.por -eq $EuSou) { $c.execucao = $null }
-            # Alarme: 3 falhas seguidas geram um aviso no Telegram (uma vez só, até voltar a funcionar)
-            $c['falhasSeguidas'] = $(if ($script:falhou) { [int]$c.falhasSeguidas + 1 } else { 0 })
-            if ($c.falhasSeguidas -eq 3 -and $seg -and $seg.tgToken -and $seg.tgChat) {
+            # Alarme: 3 falhas seguidas (do vigia ou da revisão) geram aviso no Telegram, repetido no máximo a cada 6 horas;
+            # quando volta a funcionar, avisa uma vez.
+            $temErroNaFila = $estado -and @(@($estado.materias) + @($estado.anteriores) | Where-Object { $_.status -eq 'erro' }).Count -gt 0
+            if ($script:falhou) { $c['falhasSeguidas'] = [int]$c.falhasSeguidas + 1 }
+            elseif (-not $temErroNaFila) { $c['falhasSeguidas'] = 0 }
+            function AvisarTg($texto) {
+                if (-not ($seg -and $seg.tgToken -and $seg.tgChat)) { return }
                 try {
-                    $txtAlarme = '❗ O revisor automático está falhando (' + $EuSou + ') há 3 verificações seguidas. As matérias novas não estão sendo revisadas. Erro: ' + $script:msgFalha
-                    $corpoAl = @{ chat_id = $seg.tgChat; text = $txtAlarme } | ConvertTo-Json
+                    $corpoAl = @{ chat_id = $seg.tgChat; text = $texto } | ConvertTo-Json
                     Invoke-RestMethod -Method Post "https://api.telegram.org/bot$($seg.tgToken)/sendMessage" -ContentType 'application/json; charset=utf-8' -Body ([System.Text.Encoding]::UTF8.GetBytes($corpoAl)) | Out-Null
                 } catch {}
+            }
+            $ultimoAlarme = if ($c.Contains('alarmeEm') -and $c.alarmeEm) { DataIso $c.alarmeEm } else { $null }
+            if ([int]$c.falhasSeguidas -ge 3 -and (-not $ultimoAlarme -or $ultimoAlarme -lt (Get-Date).AddHours(-6))) {
+                AvisarTg ('❗ O revisor automático está falhando (' + $EuSou + '). As matérias novas não estão sendo revisadas. Erro: ' + $script:msgFalha)
+                $c['alarmeEm'] = (Get-Date).ToString('o')
+            } elseif ([int]$c.falhasSeguidas -eq 0 -and $ultimoAlarme) {
+                AvisarTg '✅ O revisor automático voltou a funcionar normalmente.'
+                $c['alarmeEm'] = $null
             }
             if ($Modo -eq 'pc') { $c.pcVistoEm = (Get-Date).ToString('o') } else { $c['githubVistoEm'] = (Get-Date).ToString('o') }
             foreach ($r in $script:registros) { [void]$c.registros.Add($r) }

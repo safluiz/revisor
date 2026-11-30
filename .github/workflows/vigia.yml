@@ -1,7 +1,7 @@
 name: verificacao
 
 # O GitHub não garante os horários agendados (atrasa e pula execuções).
-# Por isso cada execução fica "de plantão", verificando a cada 2 minutos, até ~5h40 de duração
+# Por isso cada execução fica "de plantão", verificando a cada 10 minutos, até ~5h40 de duração
 # ou até as 20h (horário de Brasília), o que vier primeiro. A próxima execução espera na fila.
 # Plantão só das 5h às 20h: o agendamento abaixo está em UTC (08:00-22:59 UTC = 05:00-19:59 em Brasília).
 on:
@@ -44,6 +44,6 @@ jobs:
               if (-not $instalado) { npm install -g @anthropic-ai/claude-code *> $null; $instalado = $true }
               ./vigia.ps1 -Modo github *> $null
             }
-            Start-Sleep -Seconds 120
+            Start-Sleep -Seconds 600
           }
           exit 0

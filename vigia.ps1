@@ -197,6 +197,8 @@ $Leitura = $Cfg.leitura   # (nome único: o PowerShell não diferencia $L de $l)
 $LinksWpp = @($Cfg.gruposWhatsApp)
 $Modelo = $Cfg.modelo; $Esforco = $Cfg.esforco
 $EsperaMin = [double]$Cfg.esperaMinutos; $MaxPorLote = [int]$Cfg.maxPorLote
+# No GitHub as verificações são espaçadas (10 min): revisa já na verificação em que a matéria aparece
+if ($Modo -eq 'github') { $EsperaMin = 0 }
 $ArqRegrasLocal = Join-Path $PastaTmp ('regras-' + [guid]::NewGuid().ToString('N') + '.md')
 [IO.File]::WriteAllText($ArqRegrasLocal, (DriveTexto $script:ids.regras), $Utf8)
 # Documentos: na pasta principal ou em qualquer subpasta dela (um nível)

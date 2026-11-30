@@ -1,11 +1,12 @@
 name: verificacao
 
 # O GitHub não garante os horários agendados (atrasa e pula execuções).
-# Por isso cada execução fica "de plantão" por quase 6 horas, verificando a cada 2 minutos;
-# a próxima execução agendada espera na fila e começa quando esta termina.
+# Por isso cada execução fica "de plantão", verificando a cada 2 minutos, até ~5h40 de duração
+# ou até as 20h (horário de Brasília), o que vier primeiro. A próxima execução espera na fila.
+# Plantão só das 5h às 20h: o agendamento abaixo está em UTC (08:00-22:59 UTC = 05:00-19:59 em Brasília).
 on:
   schedule:
-    - cron: '*/30 * * * *'
+    - cron: '*/30 8-22 * * *'
   workflow_dispatch:
 
 concurrency:
@@ -33,6 +34,9 @@ jobs:
         shell: pwsh
         run: |
           $fim = (Get-Date).AddMinutes(340)
+          $fimDoDia = (Get-Date).Date.AddHours(20)
+          if ($fimDoDia -lt $fim) { $fim = $fimDoDia }
+          if ((Get-Date).Hour -lt 5) { exit 0 }
           $instalado = $false
           while ((Get-Date) -lt $fim) {
             ./vigia.ps1 -Modo github -SoChecar *> $null

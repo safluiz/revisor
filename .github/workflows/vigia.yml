@@ -1,8 +1,11 @@
 name: verificacao
 
+# O GitHub não garante os horários agendados (atrasa e pula execuções).
+# Por isso cada execução fica "de plantão" por quase 6 horas, verificando a cada 2 minutos;
+# a próxima execução agendada espera na fila e começa quando esta termina.
 on:
   schedule:
-    - cron: '*/5 * * * *'
+    - cron: '*/30 * * * *'
   workflow_dispatch:
 
 concurrency:
@@ -15,7 +18,7 @@ permissions:
 jobs:
   vigia:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 355
     env:
       TZ: America/Sao_Paulo
       GOOGLE_KEY: ${{ secrets.GOOGLE_KEY }}
@@ -25,22 +28,18 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # Só segue se o computador principal estiver sem dar sinal (nada é impresso no registro)
-      - name: checar
-        id: checar
+      # Só trabalha quando o computador principal está sem dar sinal (nada é impresso no registro)
+      - name: plantao
         shell: pwsh
         run: |
-          ./vigia.ps1 -Modo github -SoChecar *> $null
-          if ($LASTEXITCODE -eq 10) { "agir=1" >> $env:GITHUB_OUTPUT }
-          exit 0
-
-      - name: preparar
-        if: steps.checar.outputs.agir == '1'
-        run: npm install -g @anthropic-ai/claude-code > /dev/null 2>&1
-
-      - name: executar
-        if: steps.checar.outputs.agir == '1'
-        shell: pwsh
-        run: |
-          ./vigia.ps1 -Modo github *> $null
+          $fim = (Get-Date).AddMinutes(340)
+          $instalado = $false
+          while ((Get-Date) -lt $fim) {
+            ./vigia.ps1 -Modo github -SoChecar *> $null
+            if ($LASTEXITCODE -eq 10) {
+              if (-not $instalado) { npm install -g @anthropic-ai/claude-code *> $null; $instalado = $true }
+              ./vigia.ps1 -Modo github *> $null
+            }
+            Start-Sleep -Seconds 120
+          }
           exit 0

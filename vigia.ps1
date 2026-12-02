@@ -256,7 +256,10 @@ function UrlMateria($cod) {
 # - negrito: parágrafo jornalístico (longo, terminado em ponto) inteiro em negrito. Subtítulos e chamadas não contam.
 function DefeitosVisuais($html) {
     $res = New-Object System.Collections.ArrayList
-    $h = [regex]::Replace([string]$html, '(?is)<!--.*?-->|<(script|style|iframe|blockquote|table|ul|ol|dl|figure|svg|noscript|video|audio)\b.*?</\1>', ' ')
+    # Ignora elementos com formatação própria: embeds, tabelas, listas e blocos visuais montados pela redação
+    # (gráficos/tabelas em <section> com estilo embutido; o nome da classe muda a cada bloco)
+    $h = [regex]::Replace([string]$html, '(?is)<section\b.*?</section>', ' ')
+    $h = [regex]::Replace($h, '(?is)<!--.*?-->|<(script|style|iframe|blockquote|table|ul|ol|dl|figure|svg|noscript|video|audio|canvas)\b.*?</\1>', ' ')
     $fechaP = @('p','div','section','article','aside','header','footer','nav','h1','h2','h3','h4','h5','h6','pre','address','center','fieldset','form','hr','menu')
     $blocos = @('p','div','section','article','aside','header','footer','nav','h1','h2','h3','h4','h5','h6','pre','address','center','fieldset','form','li','dd','dt')
     $vazios = @('br','img','hr','input','meta','link','wbr','source','col','embed','param','area')
